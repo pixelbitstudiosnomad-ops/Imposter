@@ -1,0 +1,9 @@
+# Netlify hosts the page (the public folder). The game server (server.js) runs elsewhere,
+# like Mafia's: set its address in public/config.js.
+[build]
+  publish = "public"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Permissions-Policy = "microphone=(self)"
