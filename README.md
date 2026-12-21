@@ -61,9 +61,15 @@ Tap 🎤 at the top to join voice, and 🔈 to mute. Voice goes directly between
 server only introduces them. On some strict mobile or office networks browsers can't reach each other
 directly. If voice doesn't connect for someone, add a TURN server in `config.js` (`window.IMPOSTOR_ICE`).
 
-## Screens
+## Screens (phone first)
 
-Chat, voting and the guess box are the main screens. The 3D table, your secret word, the clue history,
-the players list and the rules can each be folded away by tapping their headers, and the page remembers
-your choice. On phones the 3D table starts open, text chat starts folded (with an unread count), and the
-mic button sits in the top bar.
+Everything fits on one phone screen, with no page scrolling:
+
+- **Top bar:** the Game ID (tap to copy an invite link), players still in, 🎲 to show or hide the 3D table, 🔊 sound effects, and ☰ for the menu (invite, how to play, the host's New game and End game, leave).
+- **Secret word:** a bar at the top, green with your word, or red if you're the imposter. Tap it to hide it if someone is looking over your shoulder.
+- **3D table** with the characters.
+- **Round grid:** players down the side, Round 1, Round 2, Round 3… across. When it's time to vote, tap a player's row.
+- **Action bar:** the one thing to do now (give a clue, vote now or one more round, lock in your vote, guess, play again).
+- **Chat bar** at the bottom, with the latest message, an unread count and the 🎤 voice button. Tap it to open the chat with emoji.
+
+On a computer, chat stays open beside the game.

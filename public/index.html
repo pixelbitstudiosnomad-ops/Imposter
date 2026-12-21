@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="phone.css">
 <style>
 .side{position:static;height:auto}
 .side .panel[data-panel="chat"]:not(.closed){height:520px;flex:none}
@@ -66,74 +67,77 @@
 </section>
 
 <section id="room" class="hidden">
-  <header class="top">
-    <h2 class="logo">Imp<span>o</span>stor</h2>
-    <div class="chip"><span class="lbl">Game</span> <b id="codeOut">------</b><button class="btn sm" id="copyBtn" type="button">Copy</button></div>
+  <header class="pbar">
+    <button class="chip2" id="copyBtn" type="button" aria-label="Copy invite link"><span class="lbl">Game</span><b id="codeOut">------</b></button>
+    <span class="chip2 info" id="plCount">👥 0</span>
+    <span class="grow1"></span>
+    <button class="ib sm" id="tableBtn" type="button" aria-label="Hide the 3D table" aria-pressed="true">🎲</button>
+    <button class="ib sm" id="sfxBtn" type="button" aria-label="Sound effects">🔊</button>
+    <button class="ib sm" id="menuBtn" type="button" aria-label="Menu">☰</button>
+  </header>
+
+  <div id="secret" class="secret hidden"></div>
+
+  <div class="tablewrap" id="tableWrap">
+    <div class="arena" id="arena"><canvas id="cv" role="img" aria-label="Isometric 3D table with every player as a cartoon character"></canvas><div id="labels"></div></div>
+  </div>
+
+  <main class="board" id="board" aria-label="Clues by round"></main>
+
+  <div class="action" id="action"></div>
+
+  <div class="chatbar" id="chatbar">
+    <button class="cb-main" id="chatOpen" type="button" aria-label="Open chat">
+      <span class="cb-ico" aria-hidden="true">💬</span>
+      <span class="cb-last" id="chatLast">Chat</span>
+      <span class="badge hidden" id="unread">0</span>
+    </button>
     <button class="ib" id="voiceBtn" type="button" aria-label="Join voice chat" title="Voice chat">🎤</button>
     <button class="ib hidden" id="vmuteBtn" type="button" aria-label="Mute your microphone" title="Mute">🔈</button>
-    <button class="btn sm" id="leaveBtn" type="button">Leave</button>
-  </header>
-  <div class="voicebar hidden" id="voiceBar"></div>
-  <div class="connbar hidden" id="connBar">Reconnecting to the game…</div>
-
-  <div class="lay">
-    <div class="col main">
-      <section class="panel flush" data-panel="table" id="pTable">
-        <button class="ph" type="button"><span>Table</span><span class="sub" id="tableSub"></span><span class="chev">▼</span></button>
-        <div class="pb">
-          <div class="arena" id="arena"><canvas id="cv" role="img" aria-label="Isometric 3D table with every player as a cartoon character"></canvas><div id="labels"></div><button class="mute" id="sfxBtn" type="button" aria-label="Sound effects">🔊</button></div>
-        </div>
-      </section>
-
-      <div class="card stage" id="stage"></div>
-
-      <section class="panel" data-panel="word" id="pWord">
-        <button class="ph" type="button"><span>Your secret</span><span class="sub" id="wordSub">Look once, then fold it away</span><span class="chev">▼</span></button>
-        <div class="pb" id="wordBody"></div>
-      </section>
-
-      <section class="panel" data-panel="clues" id="pClues">
-        <button class="ph" type="button"><span>Clues so far</span><span class="sub" id="cluesSub"></span><span class="chev">▼</span></button>
-        <div class="pb" id="cluesBody"></div>
-      </section>
-
-      <section class="panel" data-panel="rules" id="pRules">
-        <button class="ph" type="button"><span>How to play</span><span class="sub"></span><span class="chev">▼</span></button>
-        <div class="pb">
-          <ol class="rulelist">
-            <li>Everyone gets the same secret word, except the imposters. There's 1 imposter, or 2 once there are 7 or more players.</li>
-            <li>Take turns saying one word related to the secret word. Don't make it too obvious, or the imposter will work it out.</li>
-            <li>The imposter doesn't know the word. They listen, bluff a clue that fits, and try to work out the word.</li>
-            <li>No clear suspect yet? Before each vote, everyone chooses <b>Vote now</b> or <b>One more round</b>. If most want another round, everyone gives one more clue.</li>
-            <li>Vote out who you think is the imposter. Whoever is voted out becomes a ghost 👻: they can still chat and talk, but can't give clues or vote. A tied or skipped vote means nobody goes.</li>
-            <li>The players win when every imposter is out. The imposters win if a caught imposter guesses the secret word, or if the imposters left equal the players left.</li>
-          </ol>
-          <p class="mut" style="font-size:15px;margin:0">Points: each player gets 1 when the players win; each imposter gets 2 when the imposters win.</p>
-        </div>
-      </section>
-    </div>
-
-    <aside class="col side">
-      <section class="panel" data-panel="chat" id="pChat">
-        <button class="ph" type="button"><span>Chat</span><span class="sub" id="chatSub"></span><span class="badge hidden" id="unread">0</span><span class="chev">▼</span></button>
-        <div class="pb">
-          <div class="log" id="log"></div>
-          <div class="reacts" id="reacts" aria-label="Quick reactions"></div>
-          <div class="picker hidden" id="picker" aria-label="Emoji picker"></div>
-          <form class="chatForm" id="chatForm" autocomplete="off">
-            <button class="ico" type="button" id="emojiBtn" aria-label="Emoji">😊</button>
-            <input id="chatIn" maxlength="200" placeholder="Accuse someone…" aria-label="Chat message">
-            <button class="btn p" type="submit">Send</button>
-          </form>
-        </div>
-      </section>
-      <section class="panel" data-panel="players" id="pPlayers">
-        <button class="ph" type="button"><span>Players</span><span class="sub" id="plSub"></span><span class="chev">▼</span></button>
-        <div class="pb"><ul class="pls" id="pls"></ul></div>
-      </section>
-    </aside>
   </div>
+
+  <div class="sheet closed" id="chatSheet" role="dialog" aria-label="Chat">
+    <div class="sh-head">
+      <b>Chat</b><span class="sh-voice" id="voiceInfo"></span>
+      <button class="ib sm" id="chatClose" type="button" aria-label="Close chat">▾</button>
+    </div>
+    <div class="log" id="log"></div>
+    <div class="reacts" id="reacts" aria-label="Quick reactions"></div>
+    <div class="picker hidden" id="picker" aria-label="Emoji picker"></div>
+    <form class="chatForm" id="chatForm" autocomplete="off">
+      <button class="ico" type="button" id="emojiBtn" aria-label="Emoji">😊</button>
+      <input id="chatIn" maxlength="200" placeholder="Accuse someone…" aria-label="Chat message">
+      <button class="btn p" type="submit">Send</button>
+    </form>
+  </div>
+  <div class="connbar hidden" id="connBar">Reconnecting to the game…</div>
 </section>
+
+<div class="modal hidden" id="menuBox" role="dialog" aria-modal="true" aria-label="Menu">
+  <div class="card menu2">
+    <button class="btn" type="button" data-m="copy">Copy invite link</button>
+    <button class="btn" type="button" data-m="rules">How to play</button>
+    <button class="btn hostonly" type="button" data-m="new">New game</button>
+    <button class="btn hostonly" type="button" data-m="end">End game</button>
+    <button class="btn" type="button" data-m="leave">Leave game</button>
+    <button class="btn p" type="button" data-m="close">Close</button>
+  </div>
+</div>
+
+<div class="modal hidden" id="rulesBox" role="dialog" aria-modal="true" aria-label="How to play">
+  <div class="card">
+    <h3>How to play</h3>
+    <ol class="rulelist">
+      <li>Everyone gets the same secret word, except the imposters: 1 imposter, or 2 from 7 players.</li>
+      <li>Take turns saying one word related to the secret word, without giving it away.</li>
+      <li>The imposter doesn't know the word. They bluff a clue and try to work it out.</li>
+      <li>Not sure yet? Before each vote, choose <b>Vote now</b> or <b>One more round</b>.</li>
+      <li>Vote someone out. They become a ghost 👻: chat and talk, but no clues or votes. A tie means nobody goes.</li>
+      <li>Players win when every imposter is out. Imposters win if a caught imposter guesses the word, or if imposters equal the players left.</li>
+    </ol>
+    <button class="btn p" type="button" id="rulesClose">Got it</button>
+  </div>
+</div>
 
 <div class="modal hidden" id="confirmBox" role="dialog" aria-modal="true" aria-labelledby="cTitle">
   <div class="card">

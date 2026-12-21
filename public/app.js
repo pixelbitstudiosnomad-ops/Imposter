@@ -9,8 +9,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }, del(k) { try { localStorage.removeItem(k); } catch {} } };
-  const SESSION = 'impostor3d.session.v1', LAST = 'impostor3d.last.v1', PANELS = 'impostor3d.panels.v1';
-  const phone = () => matchMedia('(max-width: 860px)').matches;
+  const SESSION = 'impostor3d.session.v1', LAST = 'impostor3d.last.v1';
 
   let toastT;
   function toast(msg, bad) { const t = $('toast'); t.textContent = msg; t.classList.toggle('bad', !!bad); t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2800); }
@@ -149,53 +148,74 @@
   function enterRoom() {
     joined = true;
     $('home').classList.add('hidden'); $('room').classList.remove('hidden');
-    applyPanels();
+    document.body.classList.add('inroom');
+    applyTable();
     window.scrollTo(0, 0);
   }
   function exitRoom() {
     joined = false; V = null; lastKey = ''; seenChat = null; unread = 0;
     Voice.disable(true);
     window.ImpScene?.clear();
+    closeChat();
+    document.body.classList.remove('inroom', 'host');
     $('room').classList.add('hidden'); $('home').classList.remove('hidden');
     $('connBar').classList.add('hidden');
     showResume();
   }
-  $('leaveBtn').addEventListener('click', async () => {
+  async function leaveGame() {
     if (practice) { await call('leave'); leavePractice(); exitRoom(); return; }
     await call('leave');
     session = null; store.del(SESSION);
     exitRoom();
-  });
-  $('copyBtn').addEventListener('click', async () => {
+  }
+  async function copyInvite() {
     if (practice) { toast('Practice game: just you and the bots'); return; }
     const link = location.origin + location.pathname + '#' + (V && V.gameId);
     try { await navigator.clipboard.writeText(link); toast('Invite link copied'); } catch { toast('Game ID: ' + (V && V.gameId)); }
-  });
-
-  /* ---------------- collapsible panels ---------------- */
-  const DEFAULTS = {
-    desk: { table: true, word: true, clues: true, rules: false, chat: true, players: true },
-    phone: { table: true, word: true, clues: false, rules: false, chat: false, players: false }
-  };
-  function panelState() { const all = store.get(PANELS) || {}; const k = phone() ? 'phone' : 'desk'; return { all, k, st: { ...DEFAULTS[k], ...(all[k] || {}) } }; }
-  function applyPanels() {
-    const { st } = panelState();
-    document.querySelectorAll('.panel').forEach((p) => {
-      const open = !!st[p.dataset.panel];
-      p.classList.toggle('closed', !open);
-      p.querySelector('.ph').setAttribute('aria-expanded', String(open));
-    });
-    if (st.chat) { unread = 0; $('unread').classList.add('hidden'); }
   }
-  document.querySelectorAll('.panel>.ph').forEach((h) => h.addEventListener('click', () => {
-    const p = h.parentElement, name = p.dataset.panel;
-    const { all, k, st } = panelState();
-    st[name] = p.classList.contains('closed');
-    all[k] = st; store.set(PANELS, all);
-    applyPanels();
-    if (name === 'chat' && st.chat) { const log = $('log'); log.scrollTop = log.scrollHeight; }
-  }));
-  matchMedia('(max-width: 860px)').addEventListener?.('change', applyPanels);
+  $('copyBtn').addEventListener('click', copyInvite);
+
+  /* ---------------- 3D table on/off (remembered) ---------------- */
+  const TABLE = 'impostor3d.table.v1';
+  function applyTable() {
+    const on = store.get(TABLE) !== false;
+    $('tableWrap').classList.toggle('hidden', !on);
+    $('tableBtn').classList.toggle('off', !on);
+    $('tableBtn').setAttribute('aria-pressed', String(on));
+    $('tableBtn').setAttribute('aria-label', on ? 'Hide the 3D table' : 'Show the 3D table');
+  }
+  $('tableBtn').addEventListener('click', () => { store.set(TABLE, store.get(TABLE) === false); applyTable(); });
+
+  /* ---------------- menu, rules ---------------- */
+  const openModal = (id) => { $(id).classList.remove('hidden'); $(id).querySelector('button')?.focus(); };
+  const closeModal = (id) => $(id).classList.add('hidden');
+  $('menuBtn').addEventListener('click', () => openModal('menuBox'));
+  $('menuBox').addEventListener('click', async (e) => {
+    if (e.target === $('menuBox')) return closeModal('menuBox');
+    const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return;
+    closeModal('menuBox');
+    if (m === 'copy') copyInvite();
+    else if (m === 'rules') openModal('rulesBox');
+    else if (m === 'leave') { if (await ask('Leave this game?', 'You can come back with the same Game ID, name and password.', 'Leave')) leaveGame(); }
+    else if (m === 'end') { if (!P()) return toast('No game is running.'); if (await ask('End this game?', 'The game stops for everyone and the table goes back to the lobby. Nobody scores this game.', 'Yes, end it')) act({ type: 'end' }); }
+    else if (m === 'new') {
+      const running = P() && P().step !== 'result';
+      if (!running) return act({ type: 'start' });
+      if (await ask('Start a new game?', 'The current game ends for everyone and a new secret word is dealt straight away. Nobody scores this game.', 'Yes, new game')) act({ type: 'start', force: true });
+    }
+  });
+  $('rulesClose').addEventListener('click', () => closeModal('rulesBox'));
+  $('rulesBox').addEventListener('click', (e) => { if (e.target === $('rulesBox')) closeModal('rulesBox'); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModal('menuBox'); closeModal('rulesBox'); closeChat(); } });
+
+  /* ---------------- chat drawer ---------------- */
+  const wide = () => matchMedia('(min-width: 1000px)').matches;
+  function chatIsOpen() { return wide() || !$('chatSheet').classList.contains('closed'); }
+  function openChat() { $('chatSheet').classList.remove('closed'); unread = 0; paintUnread(); const log = $('log'); log.scrollTop = log.scrollHeight; }
+  function closeChat() { $('chatSheet').classList.add('closed'); $('picker').classList.add('hidden'); }
+  $('chatOpen').addEventListener('click', openChat);
+  $('chatClose').addEventListener('click', closeChat);
+  function paintUnread() { $('unread').textContent = unread; $('unread').classList.toggle('hidden', !unread); }
 
   /* ---------------- helpers on the current view ---------------- */
   const P = () => V && V.play;
@@ -206,183 +226,205 @@
     let i = ord.indexOf(id); if (i < 0) i = V ? V.players.findIndex((p) => p.id === id) : 0;
     return COLORS[(i < 0 ? 0 : i) % COLORS.length];
   };
+  const pOf = (id) => V && V.players.find((x) => x.id === id);
   const impLabel = (imp, n) => { const k = impCount(imp, Math.max(n, 3)); return `${k} imposter${k > 1 ? 's' : ''}${imp === 'auto' ? ' (auto)' : ''}`; };
 
   /* ---------------- state from the server ---------------- */
-  let lastKey = '', peek = false, myVote = null, lastGameNo = 0;
+  let lastKey = '', hideWord = false, myVote = null, lastGameNo = 0, lastBoard = '';
   function onState(view) {
     V = view;
     if (!joined) return;
-    if (V.gameNo !== lastGameNo) { lastGameNo = V.gameNo; peek = false; myVote = null; }
+    if (V.gameNo !== lastGameNo) { lastGameNo = V.gameNo; hideWord = false; myVote = null; }
+    document.body.classList.toggle('host', isHost());
     $('codeOut').textContent = practice ? 'BOTS' : V.gameId;
-    renderPlayers(); renderSubs(); renderWord(); renderClues();
+    const p = P();
+    $('plCount').textContent = p ? `👥 ${p.alive.length} in${p.out.length ? ` · 👻 ${p.out.length}` : ''}` : `👥 ${V.players.length}`;
+    renderSecret(); renderBoard();
     onNewChat(); renderChat();
     Voice.sync();
     window.ImpScene?.sync();
-    renderStage();
+    renderAction();
   }
 
-  function renderSubs() {
+  /* ---- the secret word, on top ---- */
+  function renderSecret() {
+    const p = P(), el = $('secret');
+    if (!p) { el.className = 'secret hidden'; el.innerHTML = ''; return; }
+    const ended = p.step === 'result';
+    let cls, html;
+    if (ended || !p.inGame) {
+      cls = 'watch';
+      html = ended ? `<div><div class="k">The secret word was</div><div class="w">${esc(p.word)}</div></div>` : `<div><div class="k">You're watching</div><div class="w" style="font-size:20px">The word shows at the end</div></div>`;
+    } else if (p.amImp) {
+      cls = 'imp';
+      html = `<div><div class="k">You are</div><div class="w">THE IMPOSTER</div><div class="meta">${p.hint ? `Category: ${esc(p.cat)}` : 'No hint'}${p.partners.length ? ` · Partner: ${esc(p.partners.map(nameOf).join(', '))}` : ''}</div></div><span class="sx">${hideWord ? 'Tap to show' : 'Tap to hide'}</span>`;
+    } else {
+      cls = 'crew';
+      html = `<div><div class="k">Secret word · ${esc(p.cat)}</div><div class="w">${esc(p.word)}</div></div><span class="sx">${hideWord ? 'Tap to show' : 'Tap to hide'}</span>`;
+    }
+    const tag = (ended || !p.inGame) ? 'div' : 'button';
+    if (el.tagName.toLowerCase() !== tag) {
+      const n = document.createElement(tag); n.id = 'secret'; if (tag === 'button') n.type = 'button'; el.replaceWith(n);
+    }
+    const s2 = $('secret');
+    s2.className = `secret ${cls}${hideWord && !ended && p.inGame ? ' hid' : ''}`;
+    if (tag === 'button') s2.setAttribute('aria-label', hideWord ? 'Show your secret' : 'Hide your secret');
+    s2.innerHTML = html;
+  }
+  document.addEventListener('click', (e) => { if (e.target.closest('button#secret')) { hideWord = !hideWord; renderSecret(); } });
+
+  /* ---- the board: lobby list, or the round grid ---- */
+  function renderBoard() {
     const p = P();
-    const n = V.players.length;
-    $('plSub').textContent = `${n} at the table`;
-    if (!p) { $('tableSub').textContent = `${n} player${n > 1 ? 's' : ''} waiting`; $('cluesSub').textContent = ''; return; }
-    $('tableSub').textContent = `👥 ${p.alive.length} in · 🕵️ ${p.impCount} imposter${p.impCount > 1 ? 's' : ''}${p.out.length ? ` · 👻 ${p.out.length}` : ''}`;
-    const nClues = p.rounds.reduce((a, r) => a + Object.keys(r.clues).length, 0);
-    $('cluesSub').textContent = `${nClues} clue${nClues === 1 ? '' : 's'} · round ${p.rounds.length}`;
+    const html = p ? gridHTML(p) : lobbyBoardHTML();
+    if (html === lastBoard) return;
+    const b = $('board'), keepX = b.scrollLeft, atRight = b.scrollLeft + b.clientWidth >= b.scrollWidth - 8;
+    lastBoard = html; b.innerHTML = html;
+    // keep the newest round in view
+    if (p) b.scrollLeft = atRight || p.step === 'clue' ? b.scrollWidth : keepX;
+    const now = b.querySelector('.cl.now'); if (now) now.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
-  /* ---- the main action card: always visible ---- */
-  function renderStage() {
-    const p = P();
-    const focusId = document.activeElement?.id;
-    const key = JSON.stringify([V.phase, V.gameNo, V.hostId, V.settings, V.players.map((x) => x.id + x.name), p && [p.step, p.c, p.k, p.turn, p.decided, p.voted, p.myChoice, p.guess, p.history.length, p.rounds.length, p.rounds.map((r) => Object.keys(r.clues).length)], myVote]);
-    if (key === lastKey) return;
-    const keep = { clueIn: $('clueIn')?.value, guessIn: $('guessIn')?.value };
-    lastKey = key;
-    $('stage').innerHTML = !p ? lobbyHTML() : playHTML(p);
-    for (const k in keep) if (keep[k] && $(k)) $(k).value = keep[k];
-    if (focusId && $(focusId) && focusId !== 'chatIn') $(focusId).focus();
+  function tagsFor(id, p, short) {
+    const x = pOf(id), t = [];
+    if (short) {
+      if (p.out.includes(id) && p.step !== 'result') t.push('<span class="mini">👻</span>');
+      if (p.step === 'vote' && p.voted.includes(id)) t.push('<span class="mini ok">✓</span>');
+      if (p.step === 'decide' && p.decided.includes(id)) t.push('<span class="mini ok">✓</span>');
+      if (p.imps && p.imps.includes(id)) t.push('<span class="mini red">imp</span>');
+      if (x && x.voice) t.push(`<span class="mini">${x.voice.muted ? '🔇' : (Voice.talking.has(id) ? '🗣️' : '🎙️')}</span>`);
+      return t.join('');
+    }
+    if (id === V.you) t.push('<span class="mini y">you</span>');
+    if (id === V.hostId) t.push('<span class="mini">host</span>');
+    if (x && x.bot) t.push('<span class="mini bot">bot</span>');
+    if (x && !x.bot && !x.online) t.push('<span class="mini">away</span>');
+    if (p) {
+      if (p.out.includes(id) && p.step !== 'result') t.push('<span class="mini">👻</span>');
+      if (p.step === 'vote' && p.voted.includes(id)) t.push('<span class="mini ok">voted</span>');
+      if (p.step === 'decide' && p.decided.includes(id)) t.push('<span class="mini ok">ready</span>');
+      if (p.imps && p.imps.includes(id)) t.push('<span class="mini red">imposter</span>');
+    }
+    if (x && x.voice) t.push(`<span class="mini" title="${x.voice.muted ? 'In voice, muted' : 'In voice'}">${x.voice.muted ? '🔇' : (Voice.talking.has(id) ? '🗣️' : '🎙️')}</span>`);
+    return t.join('');
   }
 
-  function lobbyHTML() {
+  function gridHTML(p) {
+    const me = V.you;
+    const showVotes = !!p.tally;
+    const cols = `minmax(112px,148px) repeat(${p.rounds.length}, minmax(78px,1fr))${showVotes ? ' 56px' : ''}`;
+    const canVote = p.step === 'vote' && p.alive.includes(me) && !p.voted.includes(me);
+    let h = `<div class="gridx" style="--cols:${cols}">`;
+    h += `<div class="gh first">Player</div>`;
+    p.rounds.forEach((rd, i) => {
+      const cut = rd.c > 1 && rd.r === 1;
+      const isNow = p.turn && p.turn.c === rd.c && p.turn.r === rd.r;
+      h += `<div class="gh${cut ? ' aft' : ''}${isNow ? ' now' : ''}"${cut ? ' title="After a vote"' : ''}>Round ${rd.n}</div>`;
+    });
+    if (showVotes) h += `<div class="gh">Votes</div>`;
+    for (const pid of p.order) {
+      const ghost = p.out.includes(pid) && p.step !== 'result';
+      const imp = p.imps && p.imps.includes(pid);
+      const rc = `${pid === me ? ' me' : ''}${ghost ? ' ghost' : ''}${imp ? ' imp' : ''}`;
+      const voteable = canVote && pid !== me && p.alive.includes(pid);
+      const sel = voteable && myVote === pid;
+      let cells = '';
+      const name = `<span class="av" style="background:${colorOf(pid)}">${esc(nameOf(pid)[0])}</span><span class="t">${esc(nameOf(pid))}${pid === me ? ' (you)' : ''}</span>${tagsFor(pid, p, true)}${voteable ? `<span class="vpick" aria-hidden="true">${sel ? '✓' : ''}</span>` : p.step === 'result' ? `<span class="pts2" title="points">${pOf(pid)?.score || 0}</span>` : ''}`;
+      cells += voteable
+        ? `<button type="button" class="nm${rc}" data-v="${esc(pid)}" aria-pressed="${sel}" aria-label="Vote for ${esc(nameOf(pid))}" style="border:0;text-align:left;font:inherit;color:inherit">${name}</button>`
+        : `<div class="nm${rc}">${name}</div>`;
+      p.rounds.forEach((rd) => {
+        const cut = rd.c > 1 && rd.r === 1 ? ' aft' : '';
+        const c = rd.clues[pid];
+        const isNow = p.turn && p.turn.pid === pid && p.turn.c === rd.c && p.turn.r === rd.r;
+        const playing = rd.players.includes(pid);
+        const v = voteable ? ` data-v="${esc(pid)}"` : '';
+        cells += !playing ? `<div class="cl na${cut}${rc}"${v}>—</div>`
+          : c ? `<div class="cl${cut}${rc}"${v}>${esc(c)}</div>`
+          : isNow ? `<div class="cl now${cut}">${pid === me ? 'your turn' : 'thinking…'}</div>`
+          : `<div class="cl wait${cut}${rc}"${v}>·</div>`;
+      });
+      if (showVotes) cells += `<div class="cl votes${rc}">${p.tally[pid] || ''}</div>`;
+      h += voteable ? `<div class="vrow${sel ? ' sel' : ''}">${cells}</div>` : cells;
+    }
+    return h + '</div>';
+  }
+
+  function lobbyBoardHTML() {
     const st = V.settings, h = isHost(), n = V.players.length;
     const opt = (v, cur, label) => `<option value="${esc(v)}"${v == cur ? ' selected' : ''}>${esc(label ?? v)}</option>`;
-    const settings = h ? `
-      <div class="set">
+    const settings = h ? `<div class="set">
         <label>Category<select id="sCat">${opt('Random', st.cat)}${Object.keys(WORDS).map((c) => opt(c, st.cat)).join('')}</select></label>
         <label>Imposters<select id="sImp">${opt('auto', st.imp, 'Auto')}${[1, 2, 3].map((i) => opt(i, st.imp)).join('')}</select></label>
         <label>Clue rounds<select id="sRounds">${[1, 2, 3].map((i) => opt(i, st.rounds)).join('')}</select></label>
         <label>Imposter hint<select id="sHint">${opt('1', st.hint ? '1' : '0', 'Sees the category')}${opt('0', st.hint ? '1' : '0', 'No hint')}</select></label>
-      </div>
-      <div class="row">
-        <button class="btn p" id="startBtn" ${n < 3 ? 'disabled' : ''}>${n < 3 ? `Waiting for players (${n}/3)` : `Start game with ${n} players`}</button>
-        <button class="btn" id="addBotBtn" style="flex:none" ${n >= 12 ? 'disabled' : ''}>Add bot</button>
-      </div>`
-      : `<p class="lead">Category: <b>${esc(st.cat)}</b> · ${impLabel(st.imp, n)} · ${st.rounds} clue round${st.rounds > 1 ? 's' : ''}</p><p class="lead">Waiting for <b>${esc(nameOf(V.hostId))}</b> to start…</p>`;
-    if (V.practice) return `<div class="practice" style="margin-bottom:12px"><span><b>Practice</b> · just you and the bots, nothing is shared.</span></div>
-      <h2>${V.gameNo ? 'Another game?' : 'Practice table'}</h2><p class="lead">Bots give clues, chat and vote. Add bots, or remove them in Players, then start.</p>${settings}`;
-    return `<h2>${V.gameNo ? 'Ready for another?' : 'Gathering suspects'}</h2>
-      <p class="lead">Share Game ID <b style="background:var(--ink);color:#ffe08a;border-radius:10px;padding:1px 10px;letter-spacing:.2em">${esc(V.gameId)}</b> (or tap Copy for a link). Friends choose Join game and type it in. 3 to 12 players.</p>
-      ${settings}`;
+      </div>` : `<p class="mut" style="margin:0">Category: <b>${esc(st.cat)}</b> · ${impLabel(st.imp, n)} · ${st.rounds} clue round${st.rounds > 1 ? 's' : ''}</p>`;
+    const list = V.players.map((x) => {
+      const ctl = h && x.id !== V.you ? `${!x.bot ? `<button class="x" data-host="${esc(x.id)}" aria-label="Make ${esc(x.name)} the host" title="Make host">👑</button>` : ''}<button class="x" data-kick="${esc(x.id)}" aria-label="Remove ${esc(x.name)}">×</button>` : '';
+      return `<li class="pl"><span class="av" style="background:${colorOf(x.id)}">${esc((x.name || '?')[0].toUpperCase())}</span><span class="nm">${esc(x.name)}</span>${tagsFor(x.id, null)}<span class="pts2">${x.score || 0}</span>${ctl}</li>`;
+    }).join('');
+    const intro = V.practice ? `<h2>${V.gameNo ? 'Another game?' : 'Practice table'}</h2><p class="mut" style="margin:0">Just you and the bots. Add or remove bots, then start.</p>`
+      : `<h2>${V.gameNo ? 'Ready for another?' : 'Gathering suspects'}</h2><p class="mut" style="margin:0">Share Game ID <b style="background:var(--ink);color:#ffe08a;border-radius:8px;padding:0 8px;letter-spacing:.18em">${esc(V.gameId)}</b> or tap it at the top to copy an invite link. 3 to 12 players.</p>`;
+    return `<div class="lobbyb">${intro}${settings}<ul class="plist">${list}</ul></div>`;
   }
 
-  function tallyHTML(p, pool) {
-    const t = p.tally || {}, max = Math.max(1, ...Object.values(t));
-    return `<div class="tally">${pool.map((x) => [x, t[x] || 0]).sort((a, b) => b[1] - a[1]).map(([x, n]) => `<div class="bar"><span>${esc(nameOf(x))}</span><span class="t"><i style="width:${(n / max) * 100}%"></i></span><span>${n}</span></div>`).join('')}</div>`;
+  /* ---- the action bar: the one thing to do now ---- */
+  function renderAction() {
+    const p = P();
+    const focusId = document.activeElement?.id;
+    const key = JSON.stringify([V.phase, V.gameNo, V.hostId, V.players.length, p && [p.step, p.c, p.k, p.turn, p.decided, p.voted, p.myChoice, p.guess, p.history.length, p.more, p.decCount], myVote]);
+    if (key === lastKey) return;
+    const keep = { clueIn: $('clueIn')?.value, guessIn: $('guessIn')?.value };
+    lastKey = key;
+    $('action').innerHTML = p ? playAction(p) : lobbyAction();
+    for (const k in keep) if (keep[k] && $(k)) $(k).value = keep[k];
+    if (focusId && $(focusId) && focusId !== 'chatIn') $(focusId).focus();
   }
-
-  function playHTML(p) {
+  function lobbyAction() {
+    const n = V.players.length;
+    if (!isHost()) return `<div class="say">Waiting for ${esc(nameOf(V.hostId))} to start…</div><div class="sub">Open the chat below to say hi, or tap 🎤 to talk.</div>`;
+    return `<div class="row"><button class="btn p" id="startBtn" ${n < 3 ? 'disabled' : ''}>${n < 3 ? `Waiting for players (${n}/3)` : `Start game · ${n} players`}</button><button class="btn" id="addBotBtn" style="flex:none" ${n >= 12 ? 'disabled' : ''}>Add bot</button></div>`;
+  }
+  function playAction(p) {
     const h = isHost(), me = V.you, alive = p.alive.includes(me), ghost = p.out.includes(me) && p.step !== 'result';
     const stepIdx = { clue: 0, decide: 1, vote: 2, guess: 3, reveal: 3, result: 4 }[p.step];
-    const steps = `<div class="steps" aria-label="Game progress" style="margin-bottom:12px">${['Clues', 'Decide', 'Vote', 'Reveal', 'End'].map((s, i) => `<i class="${i <= stepIdx ? 'on' : ''}" title="${s}"></i>`).join('')}</div>`;
-    const ghostNote = ghost ? `<div class="ghostnote" style="margin-bottom:12px">👻 You're a ghost. Keep chatting and talking, but you can't give clues or vote.</div>` : !p.inGame ? `<div class="ghostnote" style="margin-bottom:12px">You joined mid-game, so you're watching this one. You'll be dealt in next game.</div>` : '';
+    const steps = `<div class="steps2" aria-hidden="true">${[0, 1, 2, 3, 4].map((i) => `<i class="${i <= stepIdx ? 'on' : ''}"></i>`).join('')}</div>`;
+    const gnote = ghost ? `<div class="sub">👻 You're a ghost: chat and talk, but no clues or votes.</div>` : !p.inGame ? `<div class="sub">You're watching this game. You'll be dealt in next time.</div>` : '';
     let s = '';
     if (p.step === 'clue') {
-      const mine = p.turn.pid === me, rd = p.rounds[p.rounds.length - 1];
-      const done = Object.keys(rd.clues).length;
-      s = `<h2>${mine ? 'Your turn: give a clue' : `${esc(nameOf(p.turn.pid))} is giving a clue`}</h2>
-        <p class="lead">Round ${p.turn.n} · clue ${done + 1} of ${rd.players.length}${mine && p.amImp ? ' · bluff it!' : ''}</p>
-        ${mine ? `<form class="clueForm" id="clueForm" style="margin-top:12px" autocomplete="off"><input id="clueIn" maxlength="24" placeholder="One word…" aria-label="Your clue"><button class="btn p" type="submit">Send</button></form>` : ''}
-        ${h && !mine ? `<div class="hostbar" style="margin-top:12px"><span>Host</span><button class="btn sm" id="skipBtn">Skip ${esc(nameOf(p.turn.pid))}</button></div>` : ''}`;
+      const mine = p.turn.pid === me;
+      s = mine ? `<div class="say">Your turn: one word${p.amImp ? ' (bluff it!)' : ''}</div>
+          <form class="clueForm" id="clueForm" autocomplete="off"><input id="clueIn" maxlength="24" placeholder="Your clue…" aria-label="Your clue"><button class="btn p" type="submit">Send</button></form>`
+        : `<div class="say">${esc(nameOf(p.turn.pid))} is giving a clue…</div><div class="sub">Round ${p.turn.n}. Watch the grid above.</div>${h ? `<div class="row"><button class="btn sm" id="skipBtn" style="flex:none">Skip ${esc(nameOf(p.turn.pid))}</button></div>` : ''}`;
     } else if (p.step === 'decide') {
-      const left = p.alive.filter((x) => !p.decided.includes(x)), now = p.decCount - p.more;
-      s = `<h2>Vote now, or one more round?</h2>
-        <p class="lead">No clear suspect yet? If most players want it, everyone gives one more clue before the vote.</p>
-        ${alive && !p.myChoice ? `<div class="row" style="margin-top:14px"><button class="btn p" data-dec="vote">🗳️ Vote now</button><button class="btn more" data-dec="more">🔁 One more round</button></div>` : ''}
-        ${p.myChoice ? `<p class="lead" style="margin-top:10px">You chose <b>${p.myChoice === 'more' ? 'one more round' : 'vote now'}</b>.</p>` : ''}
-        <div class="split"><span>Vote now <b>${now}</b></span><span>One more round <b>${p.more}</b></span></div>
-        <p class="mut" style="margin:8px 0 0">Waiting on ${left.length}: ${esc(left.map(nameOf).join(', '))}</p>
-        ${h ? `<div class="hostbar" style="margin-top:12px"><span>Host</span><button class="btn sm" id="decForceBtn">Go to the vote now</button></div>` : ''}`;
+      const left = p.alive.filter((x) => !p.decided.includes(x)).length, now = p.decCount - p.more;
+      s = `<div class="say">Vote now, or one more round?</div>
+        ${alive && !p.myChoice ? `<div class="row"><button class="btn p" data-dec="vote">🗳️ Vote now · ${now}</button><button class="btn more" data-dec="more">🔁 One more · ${p.more}</button></div>`
+          : `<div class="sub">${p.myChoice ? `You chose ${p.myChoice === 'more' ? 'one more round' : 'vote now'}. ` : ''}Vote now ${now} · One more ${p.more} · waiting on ${left}</div>`}
+        ${h ? `<div class="row"><button class="btn sm" id="decForceBtn" style="flex:none">Go to the vote now</button></div>` : ''}`;
     } else if (p.step === 'vote') {
-      const left = p.alive.filter((x) => !p.voted.includes(x)), iVoted = p.voted.includes(me);
-      s = `<h2>Who's the imposter?</h2>
-        <p class="lead">${iVoted ? 'Vote locked in.' : alive ? 'Pick one player. Talk it out first.' : 'The living are voting. Ghosts can only watch… and heckle.'} Waiting on ${left.length}: ${esc(left.map(nameOf).join(', '))}</p>
-        ${alive && !iVoted ? `<div class="vgrid" style="margin-top:12px">${p.alive.filter((x) => x !== me).map((x) => `<button class="vote${myVote === x ? ' sel' : ''}" data-v="${esc(x)}"><span class="av" style="background:${colorOf(x)}">${esc(nameOf(x)[0])}</span><span class="n">${esc(nameOf(x))}</span></button>`).join('')}
-          <button class="vote${myVote === 'skip' ? ' sel' : ''}" data-v="skip"><span class="n mut">Skip vote</span></button></div>
-          <button class="btn p" id="voteBtn" style="width:100%;margin-top:12px" ${myVote ? '' : 'disabled'}>Lock in vote</button>` : ''}
-        ${h ? `<div class="hostbar" style="margin-top:12px"><span>Host</span><button class="btn sm" id="forceBtn">End voting now</button></div>` : ''}`;
+      const left = p.alive.filter((x) => !p.voted.includes(x)).length, iVoted = p.voted.includes(me);
+      s = alive && !iVoted
+        ? `<div class="say">Who's the imposter? Tap a player above</div>
+           <div class="row"><button class="btn p" id="voteBtn" ${myVote ? '' : 'disabled'}>${myVote && myVote !== 'skip' ? `Vote out ${esc(nameOf(myVote))}` : myVote === 'skip' ? 'Skip my vote' : 'Pick a player'}</button><button class="btn" id="skipVoteBtn" style="flex:none">Skip</button></div>`
+        : `<div class="say">${iVoted ? 'Vote locked in.' : 'The living are voting…'}</div><div class="sub">Waiting on ${left}.</div>`;
+      if (h) s += `<div class="row"><button class="btn sm" id="forceBtn" style="flex:none">End voting now</button></div>`;
     } else if (p.step === 'guess') {
-      s = `<div class="big"><div class="em" style="color:var(--sun);text-shadow:0 3px 0 var(--sunE),0 6px 0 #7a4a12">Caught!</div>
-        <p class="lead"><b>${esc(nameOf(p.top))}</b> was voted out, and was an imposter. One chance to steal the win: guess the secret word.</p>
-        ${p.top === me ? `<form class="clueForm" id="guessForm" style="margin-top:14px" autocomplete="off"><input id="guessIn" maxlength="30" placeholder="The word is…" aria-label="Your guess"><button class="btn p" type="submit">Guess</button></form>` : `<p class="mut">Waiting for the guess…</p>`}</div>`;
+      s = `<div class="say">Caught! ${esc(nameOf(p.top))} was an imposter.</div>
+        ${p.top === me ? `<div class="sub">One chance to steal the win: guess the word.</div><form class="clueForm" id="guessForm" autocomplete="off"><input id="guessIn" maxlength="30" placeholder="The word is…" aria-label="Your guess"><button class="btn p" type="submit">Guess</button></form>` : `<div class="sub">Waiting for their guess…</div>`}`;
     } else if (p.step === 'reveal') {
-      const head = !p.top ? 'Nobody goes!' : p.wasImp ? 'Imposter caught!' : 'Not the imposter!';
-      const why = !p.top ? 'The vote tied or was skipped, so nobody was voted out.' : `<b>${esc(nameOf(p.top))}</b> was ${p.wasImp ? 'an imposter' : 'innocent'}, and is now a ghost 👻.` + (p.guess ? ` Their guess “${esc(p.guess)}” was wrong.` : '');
-      s = `<div class="big ${p.wasImp ? 'win-crew' : 'win-imp'}"><div class="em">${head}</div><p class="lead">${why}</p>
-        <div class="reveal"><span><b>${p.impsLeft}</b> imposter${p.impsLeft > 1 ? 's' : ''} left</span><span><b>${p.alive.length}</b> players still in</span></div></div>
-        ${tallyHTML(p, p.alive.concat(p.top && !p.alive.includes(p.top) ? [p.top] : []))}
-        ${p.inGame ? `<button class="btn p" id="nextBtn" style="width:100%;margin-top:14px">Next round of clues</button>` : ''}
-        <p class="mut" style="text-align:center;margin:8px 0 0">Starts by itself in a few seconds.</p>`;
+      const head = !p.top ? 'Nobody goes!' : p.wasImp ? `${esc(nameOf(p.top))} was an imposter!` : `${esc(nameOf(p.top))} was innocent.`;
+      s = `<div class="big2 ${p.wasImp ? 'win-crew' : 'win-imp'}">${head}</div>
+        <div class="pills"><span>${p.impsLeft} imposter${p.impsLeft > 1 ? 's' : ''} left</span><span>${p.alive.length} still in</span>${p.top ? '<span>👻 now a ghost</span>' : ''}${p.guess ? `<span>Guessed “${esc(p.guess)}”: wrong</span>` : ''}</div>
+        ${p.inGame ? `<button class="btn p" id="nextBtn">Next round (starts by itself)</button>` : ''}`;
     } else {
       const imps = (p.imps || []).map(nameOf).join(' & ');
       const head = p.impWins ? (p.how === 'steal' ? 'Imposter steals it!' : 'Imposters win!') : 'Players win!';
-      const why = p.how === 'steal' ? `<b>${esc(nameOf(p.top))}</b> was caught, but guessed the word: “${esc(p.guess)}”.` : p.how === 'outnumber' ? 'The imposters left now equal the players left, so they take over the table.' : `Every imposter has been voted out${p.guess ? `, and the last guess “${esc(p.guess)}” was wrong` : ''}.`;
-      s = `<div class="big ${p.impWins ? 'win-imp' : 'win-crew'}"><div class="em">${head}</div><p class="lead">${why}</p>
-        <div class="reveal"><span>Word: <b>${esc(p.word)}</b></span><span>Imposter${(p.imps || []).length > 1 ? 's' : ''}: <b style="color:var(--red)">${esc(imps)}</b></span>${p.out.length ? `<span>Ghosts: ${esc(p.out.map(nameOf).join(', '))}</span>` : ''}</div></div>
-        ${p.top ? `<p class="rnd" style="margin-bottom:6px">Last vote</p>${tallyHTML(p, p.order)}` : ''}
-        ${h ? `<div class="row" style="margin-top:14px"><button class="btn p" id="againBtn">Play again</button><button class="btn" id="lobbyBtn">Change settings</button></div>` : `<p class="mut" style="text-align:center">Waiting for ${esc(nameOf(V.hostId))} to start the next game…</p>`}`;
+      const why = p.how === 'steal' ? `${esc(nameOf(p.top))} guessed “${esc(p.guess)}”.` : p.how === 'outnumber' ? 'The imposters now equal the players left.' : 'Every imposter was voted out.';
+      s = `<div class="big2 ${p.impWins ? 'win-imp' : 'win-crew'}">${head}</div><div class="sub">${why} Imposter${(p.imps || []).length > 1 ? 's' : ''}: <b style="color:var(--red)">${esc(imps)}</b></div>
+        ${h ? `<div class="row"><button class="btn p" id="againBtn">Play again</button><button class="btn" id="lobbyBtn">Settings</button></div>` : `<div class="sub">Waiting for ${esc(nameOf(V.hostId))} to start the next game…</div>`}`;
     }
-    const admin = h && p.step !== 'result' ? `<div class="hostbar admin"><span>Host controls</span><button class="btn sm" id="endBtn">End game</button><button class="btn sm p" id="restartBtn">New game</button></div>` : '';
-    return steps + ghostNote + s + admin;
-  }
-
-  /* ---- collapsible: secret word ---- */
-  function renderWord() {
-    const p = P(), body = $('wordBody');
-    $('pWord').classList.toggle('hidden', !p);
-    if (!p) return;
-    if (!p.inGame) { body.innerHTML = `<p class="mut" style="margin:0">You're watching this game. The word shows at the end.</p>`; $('wordSub').textContent = 'Watching'; return; }
-    const imp = p.amImp;
-    $('wordSub').textContent = peek ? (imp ? 'You are the imposter' : 'Your word is showing') : 'Tap the card to peek';
-    body.innerHTML = `<button class="role ${imp ? 'imp' : 'crew'}${peek ? '' : ' hid'}" id="roleBtn" type="button" aria-label="Show or hide your secret">
-      <span class="peek">${peek ? 'Tap to hide' : 'Tap to reveal (keep it secret)'}</span>
-      <span class="k">${imp ? 'You are' : 'Secret word'}</span>
-      <span class="w">${imp ? 'THE IMPOSTER' : esc(p.word)}</span>
-      <span class="s">${imp ? (p.hint ? `Category: ${esc(p.cat)}. Blend in and work out the word.` : 'No hint. Blend in and work out the word.') + (p.partners.length ? ` Your partner: ${esc(p.partners.map(nameOf).join(', '))}.` : '') : `Category: ${esc(p.cat)}. Give clues that prove you know it, without giving it away.`}</span>
-    </button>`;
-  }
-
-  /* ---- collapsible: clue history ---- */
-  function renderClues() {
-    const p = P(), body = $('cluesBody');
-    $('pClues').classList.toggle('hidden', !p);
-    if (!p) return;
-    let h = '<div class="clues">', lastC = 1;
-    for (const rd of p.rounds) {
-      if (rd.c !== lastC) {
-        const hx = p.history.find((x) => x.c === lastC);
-        if (hx) h += `<p class="cut">Vote ${lastC}: ${hx.top ? `${esc(nameOf(hx.top))} voted out 👻` : 'nobody voted out'}</p>`;
-        lastC = rd.c;
-      }
-      h += `<p class="rnd">Round ${rd.n}</p>`;
-      for (const pid of rd.players) {
-        const c = rd.clues[pid];
-        const now = p.turn && p.turn.pid === pid && p.turn.c === rd.c && p.turn.r === rd.r;
-        h += `<div class="clue${c ? '' : ' wait'}${now ? ' now' : ''}"><span class="nm">${esc(nameOf(pid))}</span><span class="tx">${c ? esc(c) : now ? 'thinking…' : '…'}</span></div>`;
-      }
-    }
-    body.innerHTML = h + '</div>';
-  }
-
-  /* ---- collapsible: players ---- */
-  function renderPlayers() {
-    const p = P();
-    $('pls').innerHTML = V.players.map((x) => {
-      const tags = [];
-      if (x.id === V.hostId) tags.push('<span class="tag y">host</span>');
-      if (x.id === V.you) tags.push('<span class="tag">you</span>');
-      if (x.bot) tags.push('<span class="tag bot">bot</span>');
-      if (!x.bot && !x.online) tags.push('<span class="tag">away</span>');
-      if (p && p.out.includes(x.id) && p.step !== 'result') tags.push('<span class="tag ghost">👻 ghost</span>');
-      if (p && p.step === 'vote' && p.voted.includes(x.id)) tags.push('<span class="tag ok">voted</span>');
-      if (p && p.step === 'decide' && p.decided.includes(x.id)) tags.push('<span class="tag ok">decided</span>');
-      const mic = x.voice ? `<span class="mic" title="${x.voice.muted ? 'In voice, muted' : 'In voice'}">${x.voice.muted ? '🔇' : '🎙️'}</span>` : '';
-      const talk = Voice.talking.has(x.id) ? '<span class="talk" title="Talking"></span>' : '';
-      const ctl = isHost() && x.id !== V.you && !p
-        ? `${!x.bot ? `<button class="x" data-host="${esc(x.id)}" aria-label="Make ${esc(x.name)} the host" title="Make host">👑</button>` : ''}<button class="x" data-kick="${esc(x.id)}" aria-label="Remove ${esc(x.name)}">×</button>` : '';
-      return `<li class="pl"><span class="av" style="background:${colorOf(x.id)}">${esc((x.name || '?')[0].toUpperCase())}</span><span class="nm">${esc(x.name)}</span>${talk}${mic}${tags.join('')}<span class="pts" title="points">${x.score || 0}</span>${ctl}</li>`;
-    }).join('');
+    return steps + gnote + s;
   }
 
   /* ---------------- chat + emoji ---------------- */
@@ -403,19 +445,21 @@
   }
   function onNewChat() {
     const list = V.chat;
-    if (!seenChat) { seenChat = new Set(list.map((m) => m.id)); return; }
-    const chatOpen = !$('pChat').classList.contains('closed');
+    if (!seenChat) { seenChat = new Set(list.map((m) => m.id)); paintLast(); return; }
+    const open = chatIsOpen();
     for (const m of list) {
       if (seenChat.has(m.id)) continue;
       seenChat.add(m.id);
       if (m.sys) continue;
       if (m.emoji) flyEmoji(m.text);
       window.ImpScene?.chat(m);
-      if (!chatOpen && m.pid !== V.you) unread++;
+      if (!open && m.pid !== V.you) unread++;
     }
-    $('unread').textContent = unread; $('unread').classList.toggle('hidden', !unread);
-    $('chatSub').textContent = unread ? '' : (list.length ? 'Tap to open' : '');
-    if (chatOpen) $('chatSub').textContent = '';
+    paintUnread(); paintLast();
+  }
+  function paintLast() {
+    const m = [...V.chat].reverse().find((x) => !x.sys) || V.chat[V.chat.length - 1];
+    $('chatLast').innerHTML = m ? (m.sys ? esc(m.text) : `<b>${esc(m.name)}:</b> ${esc(m.text)}`) : 'Chat';
   }
   function renderChat() {
     const log = $('log');
@@ -432,52 +476,40 @@
     sendChat(text, false);
   });
 
-  /* ---------------- clicks on the action card and players ---------------- */
-  $('stage').addEventListener('click', async (e) => {
+  /* ---------------- clicks: action bar, round grid, lobby ---------------- */
+  $('action').addEventListener('click', async (e) => {
     const t = e.target.closest('button'); if (!t) return;
-    const p = P();
     if (t.id === 'startBtn' || t.id === 'againBtn') { t.disabled = true; await act({ type: 'start' }); t.disabled = false; }
     else if (t.id === 'addBotBtn') act({ type: 'addBot' });
     else if (t.id === 'lobbyBtn') act({ type: 'lobby' });
     else if (t.id === 'skipBtn') act({ type: 'skip' });
     else if (t.dataset.dec) { t.disabled = true; act({ type: 'decide', choice: t.dataset.dec }); }
     else if (t.id === 'decForceBtn') act({ type: 'decForce' });
-    else if (t.dataset.v) { myVote = t.dataset.v; lastKey = ''; renderStage(); }
-    else if (t.id === 'voteBtn' && myVote && p) { t.disabled = true; const r = await act({ type: 'vote', target: myVote }); if (r.ok) myVote = null; }
+    else if (t.id === 'skipVoteBtn') { myVote = 'skip'; lastKey = ''; renderAction(); }
+    else if (t.id === 'voteBtn' && myVote) { t.disabled = true; const r = await act({ type: 'vote', target: myVote }); if (r.ok) { myVote = null; lastBoard = ''; } }
     else if (t.id === 'forceBtn') act({ type: 'voteForce' });
     else if (t.id === 'nextBtn') { t.disabled = true; act({ type: 'next' }); }
-    else if (t.id === 'endBtn') {
-      if (await ask('End this game?', 'The game stops for everyone and the table goes back to the lobby. Nobody scores this game.', 'Yes, end it')) act({ type: 'end' });
-    }
-    else if (t.id === 'restartBtn') {
-      if (await ask('Start a new game?', 'The current game ends for everyone and a new secret word is dealt straight away. Nobody scores this game.', 'Yes, new game')) act({ type: 'start', force: true });
-    }
   });
-  $('stage').addEventListener('change', (e) => {
+  $('action').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (e.target.id === 'clueForm') { const text = $('clueIn').value.trim(); if (!text) return; const r = await act({ type: 'clue', text }); if (r.ok) $('clueIn').value = ''; }
+    if (e.target.id === 'guessForm') { const text = $('guessIn').value.trim(); if (!text) return; act({ type: 'guess', text }); }
+  });
+  $('board').addEventListener('click', (e) => {
+    const v = e.target.closest('[data-v]');
+    if (v) { myVote = v.dataset.v; lastKey = ''; lastBoard = ''; renderBoard(); renderAction(); return; }
+    const k = e.target.closest('[data-kick]'), hh = e.target.closest('[data-host]');
+    if (k) act({ type: 'kick', pid: k.dataset.kick });
+    if (hh) act({ type: 'makeHost', pid: hh.dataset.host });
+  });
+  $('board').addEventListener('change', (e) => {
     const id = e.target.id, v = e.target.value;
     if (id === 'sCat') act({ type: 'settings', cat: v });
     else if (id === 'sImp') act({ type: 'settings', imp: v === 'auto' ? 'auto' : +v });
     else if (id === 'sRounds') act({ type: 'settings', rounds: +v });
     else if (id === 'sHint') act({ type: 'settings', hint: v === '1' });
   });
-  $('stage').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (e.target.id === 'clueForm') {
-      const text = $('clueIn').value.trim(); if (!text) return;
-      const r = await act({ type: 'clue', text }); if (r.ok) $('clueIn').value = '';
-    }
-    if (e.target.id === 'guessForm') {
-      const text = $('guessIn').value.trim(); if (!text) return;
-      act({ type: 'guess', text });
-    }
-  });
-  $('wordBody').addEventListener('click', (e) => { if (e.target.closest('#roleBtn')) { peek = !peek; renderWord(); } });
-  $('pls').addEventListener('click', (e) => {
-    const k = e.target.closest('[data-kick]'), h = e.target.closest('[data-host]');
-    if (k) act({ type: 'kick', pid: k.dataset.kick });
-    if (h) act({ type: 'makeHost', pid: h.dataset.host });
-  });
-  document.addEventListener('click', (e) => { if (e.target.closest('.btn,.vote,.reacts button,.ico,.ib,.ph')) window.ImpSfx?.blip(); }, true);
+  document.addEventListener('click', (e) => { if (e.target.closest('.btn,.reacts button,.ico,.ib,.chip2,.secret,[data-v]')) window.ImpSfx?.blip(); }, true);
 
   /* ---------------- "are you sure?" dialog (built in, works everywhere) ---------------- */
   function ask(title, text, yes) {
@@ -498,7 +530,7 @@
     let stream = null, on = false, muted = false, actx = null;
     const peers = new Map(), meters = new Map(), talking = new Set();
     const ui = () => {
-      const b = $('voiceBtn'), m = $('vmuteBtn'), bar = $('voiceBar');
+      const b = $('voiceBtn'), m = $('vmuteBtn');
       b.classList.toggle('live', on);
       b.textContent = on ? '🎙️' : '🎤';
       b.setAttribute('aria-label', on ? 'Leave voice chat' : 'Join voice chat');
@@ -509,8 +541,7 @@
       m.setAttribute('aria-label', muted ? 'Unmute your microphone' : 'Mute your microphone');
       const inVoice = V ? V.players.filter((x) => x.voice).length : 0;
       const linked = [...peers.values()].filter((x) => x.pc.connectionState === 'connected').length;
-      bar.classList.toggle('hidden', !on);
-      bar.textContent = on ? `🎙️ Voice on · ${inVoice} in voice · ${linked} connected${muted ? ' · you are muted' : ''}` : '';
+      $('voiceInfo').textContent = on ? `🎙️ ${inVoice} in voice · ${linked} connected${muted ? ' · muted' : ''}` : (inVoice ? `${inVoice} in voice · tap 🎤 to join` : '');
     };
     function meter(pid, s) {
       try {
@@ -529,7 +560,7 @@
         let sum = 0; for (const v of m.buf) sum += (v - 128) * (v - 128);
         if (Math.sqrt(sum / m.buf.length) > 7) { talking.add(pid); window.ImpScene?.talk(pid); }
       }
-      if (talking.size || before) if (V && joined) renderPlayers();
+      if (talking.size || before) if (V && joined) renderBoard();
     }, 150);
     async function enable() {
       if (practice) { toast('Voice chat works in online games. Practice is just you and the bots.'); return; }

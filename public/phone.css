@@ -1,0 +1,127 @@
+/* Phone-first game screen: everything fits on one screen, nothing scrolls the page. */
+#room{position:fixed;inset:0;display:flex;flex-direction:column;gap:8px;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));max-width:620px;margin:0 auto;overflow:hidden}
+#room.hidden{display:none}
+body.inroom{overflow:hidden;height:100dvh}
+
+/* top bar */
+.pbar{display:flex;align-items:center;gap:6px;flex:none}
+.grow1{flex:1}
+.chip2{display:flex;align-items:center;gap:6px;border:0;background:var(--card);box-shadow:var(--puff);border-radius:16px;min-height:40px;padding:4px 12px;font-weight:600;font-size:14px;color:var(--ink)}
+.chip2 .lbl{font-size:12px;color:var(--mut)}
+.chip2 b{letter-spacing:.16em;font-size:16px}
+.chip2.info{font-size:14px;white-space:nowrap}
+.gridx .cl{background:transparent}
+.vpick{margin-left:auto}
+.ib.sm{min-width:42px;height:42px;font-size:18px;border-radius:14px}
+.ib.off{opacity:.55}
+
+/* secret word, always on top */
+.secret{flex:none;width:100%;border:0;display:flex;align-items:center;gap:12px;text-align:left;border-radius:20px;padding:8px 16px;min-height:60px;box-shadow:var(--puff);color:var(--ink)}
+.secret.crew{background:var(--leaf);--s:#86c534;--e:var(--leafE)}
+.secret.imp{background:#e8533a;--s:#c43c24;--e:var(--redE);color:#fff}
+.secret.watch{background:var(--card)}
+.secret .k{font-size:13px;font-weight:600;opacity:.85;line-height:1.1}
+.secret .w{font-size:30px;font-weight:700;line-height:1.05;letter-spacing:.01em}
+.secret.crew .w{color:#2f4f0c}
+.secret.imp .w{text-shadow:0 2px 0 var(--redE)}
+.secret .sx{margin-left:auto;font-size:12px;font-weight:600;background:#fff3d9;color:var(--ink);border-radius:10px;padding:2px 8px;white-space:nowrap}
+.secret .meta{font-size:13px;font-weight:500;opacity:.9}
+.secret.hid .w,.secret.hid .meta{filter:blur(10px)}
+
+/* 3D table */
+.tablewrap{flex:none;height:clamp(170px,28dvh,330px);border-radius:22px;overflow:hidden;box-shadow:0 5px 0 #2b7fcd,0 12px 24px #1d4e7a44}
+.tablewrap.hidden{display:none}
+.tablewrap .arena{height:100%;border-radius:0;box-shadow:none}
+
+/* the round grid: rows = players, columns = rounds */
+.board{flex:1;min-height:0;overflow:auto;background:var(--card);border-radius:22px;box-shadow:inset 0 3px 2px #fff,0 5px 0 var(--edge);overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.gridx{display:grid;grid-template-columns:var(--cols);min-width:max-content;font-size:15px}
+.gridx>.vrow{display:contents}
+.gridx>*:not(.vrow),.gridx>.vrow>*{min-height:46px;display:flex;align-items:center;padding:4px 8px;border-bottom:1px solid #ecd9b8;box-sizing:border-box}
+.gridx .gh{position:sticky;top:0;z-index:2;background:#f6e2bf;min-height:34px;font-size:12px;font-weight:700;color:var(--mut);justify-content:center;text-transform:none}
+.gridx .gh.first{justify-content:flex-start;left:0;z-index:3}
+.gridx .gh.aft{border-left:3px solid #c98f55}
+.gridx .gh.now{background:var(--sun);color:var(--ink)}
+.gridx .nm{position:sticky;left:0;z-index:1;background:var(--card);gap:6px;font-weight:600;border-right:1px solid #ecd9b8;min-width:0;white-space:nowrap;overflow:hidden}
+.gridx .nm .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.gridx .nm .av{width:28px;height:28px;font-size:13px;flex:none}
+.gridx .cl{justify-content:center;text-align:center;font-weight:700;font-size:16px;word-break:break-word;line-height:1.15}
+.gridx .cl.aft{border-left:3px solid #c98f55}
+.gridx .cl.wait{color:#c3a98c;font-weight:500}
+.gridx .cl.now{background:var(--sun);color:var(--ink);font-weight:600;animation:pulse2 1.4s infinite}
+.gridx .cl.na{color:#d8c3a4}
+.gridx .cl.votes{font-size:18px;color:var(--red)}
+@keyframes pulse2{50%{background:#ffe08a}}
+.gridx .me{background:#fff7d6}
+.gridx .nm.me{background:#fff0bd}
+.gridx .ghost{opacity:.55}
+.gridx .imp{background:#ffe3dc}
+.gridx .nm.imp{background:#ffd3c7}
+.mini{font-size:11px;font-weight:700;border-radius:8px;padding:1px 6px;background:#fff3d9;color:var(--mut);white-space:nowrap}
+.mini.ok{background:var(--leaf);color:#24400a}
+.mini.y{background:var(--sun);color:var(--ink)}
+.mini.bot{background:#e6d0fb;color:var(--plumE)}
+.mini.red{background:var(--red);color:#fff}
+.pts2{margin-left:auto;font-weight:700;background:var(--ink);color:#ffe08a;border-radius:9px;min-width:1.7em;padding:0 6px;text-align:center;font-size:13px}
+/* tapping a row to vote */
+.vrow{display:contents}
+.vrow>.nm,.vrow>.cl{cursor:pointer}
+.vrow.sel>*{background:#ffd3c7!important;box-shadow:inset 0 2px 0 var(--red),inset 0 -2px 0 var(--red)}
+.vrow:hover>*{background:#fff0e6}
+.vpick{width:22px;height:22px;border-radius:50%;border:2px solid var(--red);flex:none;display:grid;place-items:center;font-size:13px;color:#fff}
+.vrow.sel .vpick{background:var(--red)}
+
+/* lobby inside the board */
+.lobbyb{padding:12px;display:flex;flex-direction:column;gap:10px}
+.lobbyb h2{font-size:24px}
+.lobbyb .set{margin:0}
+.lobbyb .plist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.lobbyb .pl{min-height:46px}
+
+/* action bar: the one thing to do now */
+.action{flex:none;background:var(--card);border-radius:22px;padding:10px 12px;box-shadow:inset 0 3px 2px #fff,0 5px 0 var(--red);display:flex;flex-direction:column;gap:8px}
+.action .say{font-weight:700;font-size:18px;line-height:1.2}
+.action .sub{font-size:14px;color:var(--mut);line-height:1.3}
+.action .row{gap:8px}
+.action .row .btn{min-height:46px}
+.action .clueForm input{min-height:46px}
+.action .big2{font-size:24px;font-weight:700;line-height:1.1}
+.action .big2.win-imp{color:var(--red)}
+.action .big2.win-crew{color:var(--leafE)}
+.action .pills{display:flex;gap:6px;flex-wrap:wrap}
+.action .pills span{background:var(--row);border-radius:12px;padding:2px 10px;font-size:14px;font-weight:600}
+.steps2{display:flex;gap:4px}
+.steps2 i{flex:1;height:6px;border-radius:4px;background:#ecd9b8}
+.steps2 i.on{background:var(--sun)}
+
+/* chat: a bar at the bottom, opens as a sheet */
+.chatbar{flex:none;display:flex;gap:8px;align-items:center}
+.cb-main{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:0;background:var(--card);box-shadow:var(--puff);border-radius:18px;min-height:48px;padding:4px 14px;text-align:left;color:var(--ink)}
+.cb-last{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;color:var(--mut)}
+.cb-last b{color:var(--ink)}
+.cb-main .badge{background:var(--red);color:#fff;border-radius:11px;min-width:22px;height:22px;font-size:13px;display:inline-grid;place-items:center;padding:0 6px}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:60;max-width:620px;margin:0 auto;height:min(72dvh,620px);background:var(--card);border-radius:26px 26px 0 0;box-shadow:0 -10px 40px #2c160a55;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom,0px);animation:up .22s ease-out}
+.sheet.closed{display:none}
+@keyframes up{from{transform:translateY(40px);opacity:.4}}
+.sh-head{display:flex;align-items:center;gap:10px;padding:10px 12px 6px 18px;border-bottom:2px solid var(--line)}
+.sh-head b{font-size:18px}
+.sh-voice{flex:1;font-size:13px;color:var(--leafE);font-weight:600}
+.sheet .log{flex:1;min-height:0}
+.toast{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+.connbar{position:fixed;top:0;left:0;right:0;z-index:70}
+
+/* menu */
+.menu2{display:flex;flex-direction:column;gap:10px;max-width:360px}
+.modal .card .rulelist{margin:6px 0 8px}
+body:not(.host) .hostonly{display:none}
+
+/* bigger screens: chat sits beside the game, always open */
+@media (min-width:1000px){
+  #room{max-width:1100px;display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:auto auto auto minmax(0,1fr) auto auto;column-gap:14px}
+  #room>.pbar,#room>.secret,#room>.tablewrap,#room>.board,#room>.action{grid-column:1}
+  .pbar{grid-row:1}.secret{grid-row:2}.tablewrap{grid-row:3;height:clamp(220px,34dvh,380px)}.board{grid-row:4}.action{grid-row:5}
+  .chatbar{grid-column:2;grid-row:6}
+  .sheet,.sheet.closed{display:flex;position:static;margin:0;max-width:none;width:auto;min-width:0;overflow:hidden;grid-column:2;grid-row:1/6;height:auto;border-radius:22px;animation:none;box-shadow:inset 0 3px 2px #fff,0 5px 0 var(--edge)}
+  #chatOpen,#chatClose{display:none}
+  .chatbar{justify-content:flex-end}
+}
