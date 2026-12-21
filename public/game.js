@@ -219,7 +219,9 @@
         }
         case 'start': {
           if (!host) fail('Only the host can start.');
-          if (this.phase === 'play' && d && d.step !== 'result') fail('A game is already running.');
+          const restart = this.phase === 'play' && d && d.step !== 'result';
+          if (restart && !a.force) fail('A game is already running.');
+          if (restart) this.sys(`${p.name} ended that game early. Nobody scores it.`);
           this.players = this.players.filter((x) => !x.left);
           if (this.players.length < 3) fail('You need at least 3 players.');
           const st = this.settings, cat = st.cat === 'Random' ? pick(Object.keys(WORDS)) : st.cat;
@@ -232,6 +234,14 @@
           this.fxPush({ type: 'start' }); this.touch(); return;
         }
         case 'lobby': if (!host) fail('Only the host can do that.'); this.phase = 'lobby'; this.touch(); return;
+        case 'end': {
+          if (!host) fail('Only the host can end the game.');
+          if (this.phase !== 'play') fail('No game is running.');
+          const early = d && d.step !== 'result';
+          this.phase = 'lobby'; this.plan.clear();
+          if (early) this.sys(`${p.name} ended the game. Nobody scores it.`);
+          this.fxPush({ type: 'ended' }); this.touch(); return;
+        }
         case 'addBot': if (!host) fail('Only the host can add bots.'); this.addBot(); this.touch(); return;
         case 'kick': {
           if (!host) fail('Only the host can remove players.');
