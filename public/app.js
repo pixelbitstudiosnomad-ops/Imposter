@@ -323,7 +323,8 @@
         ${p.top ? `<p class="rnd" style="margin-bottom:6px">Last vote</p>${tallyHTML(p, p.order)}` : ''}
         ${h ? `<div class="row" style="margin-top:14px"><button class="btn p" id="againBtn">Play again</button><button class="btn" id="lobbyBtn">Change settings</button></div>` : `<p class="mut" style="text-align:center">Waiting for ${esc(nameOf(V.hostId))} to start the next game…</p>`}`;
     }
-    return steps + ghostNote + s;
+    const admin = h && p.step !== 'result' ? `<div class="hostbar admin"><span>Host controls</span><button class="btn sm" id="endBtn">End game</button><button class="btn sm p" id="restartBtn">New game</button></div>` : '';
+    return steps + ghostNote + s + admin;
   }
 
   /* ---- collapsible: secret word ---- */
@@ -445,6 +446,12 @@
     else if (t.id === 'voteBtn' && myVote && p) { t.disabled = true; const r = await act({ type: 'vote', target: myVote }); if (r.ok) myVote = null; }
     else if (t.id === 'forceBtn') act({ type: 'voteForce' });
     else if (t.id === 'nextBtn') { t.disabled = true; act({ type: 'next' }); }
+    else if (t.id === 'endBtn') {
+      if (await ask('End this game?', 'The game stops for everyone and the table goes back to the lobby. Nobody scores this game.', 'Yes, end it')) act({ type: 'end' });
+    }
+    else if (t.id === 'restartBtn') {
+      if (await ask('Start a new game?', 'The current game ends for everyone and a new secret word is dealt straight away. Nobody scores this game.', 'Yes, new game')) act({ type: 'start', force: true });
+    }
   });
   $('stage').addEventListener('change', (e) => {
     const id = e.target.id, v = e.target.value;
@@ -471,6 +478,19 @@
     if (h) act({ type: 'makeHost', pid: h.dataset.host });
   });
   document.addEventListener('click', (e) => { if (e.target.closest('.btn,.vote,.reacts button,.ico,.ib,.ph')) window.ImpSfx?.blip(); }, true);
+
+  /* ---------------- "are you sure?" dialog (built in, works everywhere) ---------------- */
+  function ask(title, text, yes) {
+    return new Promise((done) => {
+      const box = $('confirmBox'), back = document.activeElement;
+      $('cTitle').textContent = title; $('cText').textContent = text; $('cYes').textContent = yes;
+      box.classList.remove('hidden'); $('cNo').focus();
+      const close = (v) => { box.classList.add('hidden'); box.onclick = null; document.removeEventListener('keydown', key, true); back?.focus?.(); done(v); };
+      const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(false); } };
+      document.addEventListener('keydown', key, true);
+      box.onclick = (e) => { if (e.target === box || e.target.id === 'cNo') close(false); else if (e.target.id === 'cYes') close(true); };
+    });
+  }
 
   /* ---------------- voice chat (browser to browser, the server only introduces players) ---------------- */
   const Voice = (() => {
